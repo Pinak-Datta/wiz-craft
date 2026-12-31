@@ -1,6 +1,7 @@
 import json
 
 import pandas as pd
+import pytest
 
 from wizcraft.doctor import (
     inspect_dataset,
@@ -208,3 +209,42 @@ def test_doctor_report_can_be_exported_to_markdown(tmp_path):
     assert "## Detected Column Types" in markdown
     assert "## Suggested Cleaning Recipe" in markdown
     assert "## Findings" in markdown
+
+
+@pytest.mark.parametrize(
+    "values, expected_type",
+    [
+        pytest.param(
+            ["2024-01-01", "2024-02-29", "2024-03-01"],
+            "datetime",
+            id="iso-dates",
+        ),
+        pytest.param(
+            ["2024-01-01 08:00:00", "2024-01-02 09:00:00", "2024-01-03 10:00:00"],
+            "datetime",
+            id="dates-with-times",
+        ),
+        pytest.param(["red", "blue", "green", "red"], "categorical", id="categories"),
+        pytest.param(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-02-30"],
+            "datetime",
+            id="four-of-five-dates",
+        ),
+        pytest.param(
+            ["2024-01-01", "2024-01-02", "2024-01-03", "invalid", "2024-02-30"],
+            "categorical",
+            id="three-of-five-dates",
+        ),
+    ],
+)
+def test_doctor_detects_datetime_columns(tmp_path, values, expected_type):
+    csv_file = tmp_path / "dates.csv"
+    pd.DataFrame({"event_date": values}).to_csv(csv_file, index=False)
+
+    report = inspect_dataset(csv_file)
+    profiles = {profile.column: profile.inferred_type for profile in report.column_profiles}
+    assert profiles["event_date"] == expected_type
+    has_datetime_issue = any(
+        issue.column == "event_date" and issue.category == "Datetime" for issue in report.issues
+    )
+    assert has_datetime_issue == (expected_type == "datetime")
